@@ -1,111 +1,137 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useSpring } from "framer-motion";
+
+const BASE_SIZE = 24;
+const MAX_SCALE = 5;
+const SPEED_THRESHOLD = 1.1; // px/ms before cursor starts scaling up
+const STOP_DELAY_MS = 90;
 
 export default function CustomCursor() {
   const [isVisible, setIsVisible] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [hoverType, setHoverType] = useState(""); // "", "view", "link", "drag"
   const [isTouchDevice, setIsTouchDevice] = useState(false);
 
-  // Motion values for smooth position updates
   const cursorX = useMotionValue(-100);
   const cursorY = useMotionValue(-100);
+  const targetScale = useMotionValue(1);
+  const cursorScale = useSpring(targetScale, {
+    stiffness: 380,
+    damping: 26,
+    mass: 0.35,
+  });
 
-  // Springs for the outer ring lag effect
-  const springConfig = { damping: 40, stiffness: 400, mass: 0.4 };
-  const ringX = useSpring(cursorX, springConfig);
-  const ringY = useSpring(cursorY, springConfig);
+  const lastPosRef = useRef({ x: 0, y: 0, time: 0, initialized: false });
+  const stopTimerRef = useRef(null);
 
   useEffect(() => {
-    // Detect touch device to disable custom cursor
     const touchCheck = window.matchMedia("(pointer: coarse)");
     setIsTouchDevice(touchCheck.matches);
-
     if (touchCheck.matches) return;
 
-    // Show cursor on first mouse move
     const moveMouse = (e) => {
+      const now = performance.now();
       cursorX.set(e.clientX);
       cursorY.set(e.clientY);
-      if (!isVisible) setIsVisible(true);
+      setIsVisible(true);
+
+      const prev = lastPosRef.current;
+      if (prev.initialized) {
+        const dt = Math.max(now - prev.time, 8);
+        const dist = Math.hypot(e.clientX - prev.x, e.clientY - prev.y);
+        const speed = dist / dt; // px per ms
+
+        if (speed > SPEED_THRESHOLD) {
+          const nextScale = Math.min(MAX_SCALE, 1 + (speed - SPEED_THRESHOLD) * 0.9);
+          targetScale.set(nextScale);
+        } else {
+          targetScale.set(1);
+        }
+      }
+
+      lastPosRef.current = { x: e.clientX, y: e.clientY, time: now, initialized: true };
+
+      if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = setTimeout(() => {
+        targetScale.set(1);
+      }, STOP_DELAY_MS);
     };
 
-    const handleMouseLeaveWindow = () => setIsVisible(false);
+    const handleMouseLeaveWindow = () => {
+      setIsVisible(false);
+      targetScale.set(1);
+    };
     const handleMouseEnterWindow = () => setIsVisible(true);
 
     window.addEventListener("mousemove", moveMouse);
     document.addEventListener("mouseleave", handleMouseLeaveWindow);
     document.addEventListener("mouseenter", handleMouseEnterWindow);
-
-    // Track active interactions
-    const handleMouseOver = (e) => {
-      const target = e.target.closest(".interactive");
-      if (target) {
-        setIsHovered(true);
-        const type = target.getAttribute("data-cursor-type") || "link";
-        setHoverType(type);
-      } else {
-        setIsHovered(false);
-        setHoverType("");
-      }
-    };
-
-    window.addEventListener("mouseover", handleMouseOver);
-
-    // Add class to body to disable default cursor in CSS
     document.body.classList.add("custom-cursor-enabled");
 
     return () => {
       window.removeEventListener("mousemove", moveMouse);
       document.removeEventListener("mouseleave", handleMouseLeaveWindow);
       document.removeEventListener("mouseenter", handleMouseEnterWindow);
-      window.removeEventListener("mouseover", handleMouseOver);
       document.body.classList.remove("custom-cursor-enabled");
+      if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
     };
-  }, [isVisible, cursorX, cursorY]);
+  }, [cursorX, cursorY, targetScale]);
 
   if (isTouchDevice || !isVisible) return null;
 
   return (
-    <>
-      {/* Inner precise dot */}
-      <motion.div
-        className="cursor-dot pointer-events-none"
-        style={{
-          x: cursorX,
-          y: cursorY,
-        }}
-        animate={{
-          scale: isHovered ? 0.3 : 1,
-        }}
-        transition={{ type: "tween", duration: 0.15 }}
-      />
-
-      {/* Outer tracking ring */}
-      <motion.div
-        className={`cursor-ring flex items-center justify-center pointer-events-none ${
-          isHovered ? "bg-white/10" : ""
-        }`}
-        style={{
-          x: ringX,
-          y: ringY,
-        }}
-        animate={{
-          width: isHovered ? (hoverType === "view" || hoverType === "drag" ? 70 : 56) : 32,
-          height: isHovered ? (hoverType === "view" || hoverType === "drag" ? 70 : 56) : 32,
-          borderColor: isHovered ? "transparent" : "",
-        }}
+    <motion.div
+      aria-hidden="true"
+      className="custom-pen-cursor pointer-events-none fixed top-0 left-0 z-[10000]"
+      style={{
+        x: cursorX,
+        y: cursorY,
+        marginLeft: -3,
+        marginTop: -1.5,
+        scale: cursorScale,
+        transformOrigin: "3px 1.5px",
+      }}
+    >
+      <svg
+        width={BASE_SIZE}
+        height={BASE_SIZE}
+        viewBox="0 0 32 32"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
       >
-        {isHovered && (hoverType === "view" || hoverType === "drag") && (
-          <motion.span
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="text-[10px] uppercase font-bold tracking-wider font-display text-white"
-          >
-            {hoverType}
-          </motion.span>
-        )}
-      </motion.div>
-    </>
+        <defs>
+          <mask id="pen-cursor-cutout">
+            <rect width="32" height="32" fill="white" />
+            {/* Slit from tip down to the center circle */}
+            <line
+              x1="4.2"
+              y1="2.2"
+              x2="12.6"
+              y2="15.2"
+              stroke="black"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Circular hole */}
+            <circle cx="13.2" cy="16.2" r="2.7" fill="black" />
+          </mask>
+        </defs>
+
+        {/* Outer contrast outline for visibility on any background */}
+        <path
+          d="M4 2 L4 24.5 L10.2 19.8 L14.2 28.5 L18.4 26.6 L14.5 18 L22.8 18.4 Z"
+          fill="var(--bg)"
+          stroke="var(--bg)"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+
+        {/* Main themed pen-nib arrow with slit + circle cutout */}
+        <path
+          d="M4 2 L4 24.5 L10.2 19.8 L14.2 28.5 L18.4 26.6 L14.5 18 L22.8 18.4 Z"
+          fill="var(--accent)"
+          mask="url(#pen-cursor-cutout)"
+        />
+      </svg>
+    </motion.div>
   );
 }

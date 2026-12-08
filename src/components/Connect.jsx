@@ -27,8 +27,16 @@ const SOCIAL_LINKS = [
   { icon: LeetcodeIcon, href: "https://leetcode.com/u/kZOu8cIz2v/", label: "LeetCode", size: 35 }
 ];
 
-export default function Connect() {
+export default function Connect({ onOpenAnalytics }) {
   const currentYear = new Date().getFullYear();
+
+  const handleSecretClick = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (onOpenAnalytics) {
+      e.preventDefault();
+      onOpenAnalytics();
+    }
+  };
 
   return (
     <section
@@ -46,7 +54,15 @@ export default function Connect() {
             Let's Connect
           </h2>
           <p className="font-body text-sm md:text-base text-text-main/60 max-w-sm leading-relaxed pt-2">
-            Always ready to consider new openings, technical collaborations, or anything regarding system architecture. Feel free to reach out if you wish to discuss AI Agents, backend development, user interfaces, or simply say hello!
+            Always ready to consider new openings, technical collaborations, or anything regarding{" "}
+            <a
+              href="/owner-analytics"
+              onClick={handleSecretClick}
+              className="text-inherit no-underline cursor-text focus:outline-none"
+            >
+              system
+            </a>{" "}
+            architecture. Feel free to reach out if you wish to discuss AI Agents, backend development, user interfaces, or simply say hello!
           </p>
         </div>
 

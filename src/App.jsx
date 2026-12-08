@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Lenis from "lenis";
 
@@ -11,6 +11,7 @@ import Skills from "./components/Skills";
 import Projects from "./components/Projects";
 import Certifications from "./components/Certifications";
 import Connect from "./components/Connect";
+import OwnerAnalytics from "./components/OwnerAnalytics";
 
 export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -21,8 +22,70 @@ export default function App() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [currentPath, setCurrentPath] = useState(() => window.location.pathname || "/");
+  const [isLoading, setIsLoading] = useState(() => window.location.pathname !== "/owner-analytics");
   const [toasts, setToasts] = useState([]);
+  const hasTrackedRef = useRef(false);
+
+  // Record a single privacy-respecting page view for public portfolio visits
+  useEffect(() => {
+    if (hasTrackedRef.current) return;
+    if (currentPath.startsWith("/owner-analytics")) return;
+    hasTrackedRef.current = true;
+
+    fetch("/.netlify/functions/track", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({
+        path: currentPath || "/",
+        referrer: document.referrer || "",
+      }),
+    }).catch(() => {});
+  }, [currentPath]);
+
+  const navigateTo = (path) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, "", path);
+    }
+    setCurrentPath(path);
+    window.scrollTo(0, 0);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(window.location.pathname || "/");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  // Allow text selection, but block copying except the owner's name on public pages
+  useEffect(() => {
+    if (currentPath === "/owner-analytics") return;
+
+    const handleCopyOrCut = (e) => {
+      const selectedText = window.getSelection()?.toString().trim() || "";
+      if (!selectedText) return;
+
+      const normalized = selectedText.toLowerCase().replace(/\s+/g, " ");
+      const isOwnerName =
+        normalized === "sarvyagya prakash" ||
+        normalized === "sarvyagya" ||
+        normalized === "prakash";
+
+      if (isOwnerName) return;
+
+      e.preventDefault();
+    };
+
+    document.addEventListener("copy", handleCopyOrCut);
+    document.addEventListener("cut", handleCopyOrCut);
+    return () => {
+      document.removeEventListener("copy", handleCopyOrCut);
+      document.removeEventListener("cut", handleCopyOrCut);
+    };
+  }, [currentPath]);
 
   // Toast trigger function
   const triggerToast = (message) => {
@@ -48,16 +111,17 @@ export default function App() {
 
   // Handle page loader timeout
   useEffect(() => {
+    if (!isLoading) return;
     const timer = setTimeout(() => {
       setIsLoading(false);
     }, 1800);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [isLoading]);
 
   // Initialize Lenis smooth scroll and global placeholder link handlers
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || currentPath === "/owner-analytics") return;
 
     // Initialize Lenis Smooth Scroll
     const lenis = new Lenis({
@@ -110,7 +174,7 @@ export default function App() {
       lenis.destroy();
       document.removeEventListener("click", handleGlobalClick);
     };
-  }, [isLoading]);
+  }, [isLoading, currentPath]);
 
   const toggleTheme = () => {
     setIsDarkMode((prev) => !prev);
@@ -144,15 +208,23 @@ export default function App() {
               </h2>
               <div className="w-12 h-[1.5px] bg-[#C5B097]/40 mx-auto" />
               <p className="font-body text-[14px] uppercase tracking-widest text-[#E8E4DC]/40">
-                Welcome's you
+                Crafted with Intent
               </p>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {/* Owner Analytics Route (Password-protected dashboard) */}
+      {!isLoading && currentPath === "/owner-analytics" && (
+        <>
+          <CustomCursor />
+          <OwnerAnalytics onBack={() => navigateTo("/")} />
+        </>
+      )}
+
       {/* Main Portfolio Content */}
-      {!isLoading && (
+      {!isLoading && currentPath !== "/owner-analytics" && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -172,7 +244,7 @@ export default function App() {
             <Skills />
             <Projects />
             <Certifications />
-            <Connect />
+            <Connect onOpenAnalytics={() => navigateTo("/owner-analytics")} />
           </main>
 
           {/* Toast notifications container */}
